@@ -70,3 +70,59 @@ export async function inspect(page) {
   assert.doesNotMatch(normalized, /中断前滞留回执/);
   return normalized;
 }
+
+export async function api(page, method, path, body) {
+  return page.evaluate(async ({ method, path, body }) => {
+    const response = await fetch('/api' + path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json', 'X-Counter-Request': 'probe-' + Math.random().toString(36).slice(2) } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await response.json();
+    return { status: response.status, body: json };
+  }, { method, path, body });
+}
+
+export async function apiOrder(page, lines, key) {
+  const reply = await api(page, 'POST', '/tickets', { lines });
+  assert.equal(reply.status, 201);
+  return reply.body.id;
+}
+
+export async function apiFrame(page, id, seq, kind, unit, epoch = 1) {
+  const reply = await api(page, 'POST', '/tickets/' + id + '/frame',
+    { epoch, seq, kind, unit, memo: '设备记录 ' + kind + ' ' + unit + ' ' + seq });
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  return reply.body;
+}
+
+export async function apiTake(page, id, revision, memo) {
+  const reply = await api(page, 'POST', '/tickets/' + id + '/take', { revision, memo });
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  return reply.body;
+}
+
+export async function apiManual(page, id, revision, kind, unit, memo) {
+  const reply = await api(page, 'POST', '/tickets/' + id + '/manual', { revision, kind, unit, memo });
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  return reply.body;
+}
+
+const allStatuses = ['waiting', 'working', 'blocked', 'manual', 'complete', 'partial', 'empty', 'cancelled'];
+
+export async function apiHandover(page, cutoff, statuses = allStatuses, extra = {}) {
+  const reply = await api(page, 'POST', '/handovers', { cutoff, statuses, ...extra });
+  assert.equal(reply.status, 201, JSON.stringify(reply.body));
+  return reply.body;
+}
+
+// 用 UI 表单生成交接，验证日期范围与状态筛选能随表单提交并由链接还原。
+// 调用方需先把页面打开在菜单页。
+export async function createHandoverUI(page, cutoffLocal) {
+  await page.evaluate(hash => { location.hash = hash; }, 'handovers');
+  await pageAt(page, '班次交接');
+  await page.getByLabel('班结时点（本地时间）').fill(cutoffLocal);
+  await page.getByRole('button', { name: '生成交接视图' }).click();
+  await pageAt(page, '班次交接视图');
+  return page.url().split('#')[1];
+}

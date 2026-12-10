@@ -1,7 +1,6 @@
 import { money } from '../fulfillment/catalog.js';
 import { action, anchor, badge, dom, heading, pane, paragraph, table } from './parts.js';
 import { get } from './http.js';
-
 function proof(signal) {
   const hold = dom('div', { 'aria-live': 'polite' });
   const open = action('核对货架与托盘', { class: 'secondary' });
@@ -31,6 +30,12 @@ function summary(counts) {
     dom('p', {}, '托盘 ' + counts.inTray + ' 件 · 已交付 ' + money(counts.settled) + ' · 未交付结清 ' + money(counts.excluded)));
 }
 
+function handoverEntry() {
+  return pane(dom('h2', {}, '班次交接'),
+    dom('p', {}, '按选定的班结时点冻结当班单据，分成缺货已结清、已经交出和待确认去向，生成可重新打开的交接链接。'),
+    dom('div', { class: 'actions' }, anchor('进入班次交接', '#handovers', 'action secondary')));
+}
+
 export async function show({ signal }) {
   const { tickets, counts } = await get('station', signal);
   const rows = tickets.map(ticket => [
@@ -42,6 +47,7 @@ export async function show({ signal }) {
     summary(counts),
     rows.length ? pane(table('本店取货单', ['单号', '商品', '件数', '已取货', '进度', '办理'], rows))
       : paragraph('还没有需要办理的订单。'),
+    handoverEntry(),
     proof(signal),
   ];
 }

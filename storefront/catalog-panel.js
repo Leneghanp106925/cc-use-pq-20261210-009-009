@@ -10,7 +10,7 @@ function goods(item) {
     field(item.title + '数量', input));
 }
 
-export async function showMenu({ signal, refresh }) {
+export async function show({ signal, refresh }) {
   const { items } = await get('menu', signal);
   const costs = new Map(items.map(item => [item.sku, item.cents]));
   const categories = new Set(items.map(item => item.category));

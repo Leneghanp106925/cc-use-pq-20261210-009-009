@@ -1,7 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { assertCatalog, startingCatalog } from './catalog.js';
 import { ensure, stable, token } from './contract.js';
 import { shelfState } from './shelf.js';
+import { buildHandover, handoverMeta, handoverRowView, handoverTicketView } from './handoff.js';
 import { assertTicket, assisted, cancel, deviceFrame, frameInput, order, takeOver } from './process.js';
 import { shiftFigures, stockProof } from './reconcile.js';
 import { stationRow, ticketCard, traceRow } from './readout.js';
@@ -20,6 +22,7 @@ export function createLedger(path, options = {}) {
     CREATE TABLE IF NOT EXISTS frames (id TEXT, epoch INTEGER, seq INTEGER, body TEXT, rev INTEGER,
       PRIMARY KEY(id,epoch,seq));
     CREATE TABLE IF NOT EXISTS receipts (nonce TEXT PRIMARY KEY, signature TEXT NOT NULL, result TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS handovers (id TEXT PRIMARY KEY, body TEXT NOT NULL);
   `);
   const supplied = options.catalog ?? startingCatalog();
   let catalog;
@@ -43,6 +46,9 @@ export function createLedger(path, options = {}) {
   const stampFrame = db.prepare('INSERT INTO frames VALUES (?,?,?,?,?)');
   const previous = db.prepare('SELECT signature,result FROM receipts WHERE nonce=?');
   const receipt = db.prepare('INSERT INTO receipts VALUES (?,?,?)');
+  const handoverWrite = db.prepare('INSERT INTO handovers VALUES (?,?)');
+  const handoverList = db.prepare('SELECT body FROM handovers ORDER BY rowid DESC');
+  const handoverRead = db.prepare('SELECT body FROM handovers WHERE id=?');
 
   const tickets = () => list.all().map(item => JSON.parse(item.body));
   function get(id) {
@@ -108,8 +114,74 @@ export function createLedger(path, options = {}) {
     return { rows, next: last < current.revision ? last : null, current: current.revision };
   }
 
+  function handover(nonce, input) {
+    token(nonce);
+    const signature = JSON.stringify(['handover', stable(input)]);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const saved = previous.get(nonce);
+      if (saved) {
+        ensure(saved.signature === signature, 'receipt', '请求编号已用于不同办理', 409);
+        db.exec('COMMIT');
+        return { reply: JSON.parse(saved.result), changed: false };
+      }
+      const id = 'H-' + randomUUID();
+      const doc = buildHandover({
+        id, input, now: clock(), tickets: tickets(),
+        histories: ticketId => history.all(ticketId, 0, 100000).map(row => JSON.parse(row.body)),
+      });
+      handoverWrite.run(id, JSON.stringify(doc));
+      const reply = { id: doc.id, cutoff: doc.cutoff, total: doc.rows.length, counts: doc.counts };
+      receipt.run(nonce, signature, JSON.stringify(reply));
+      db.exec('COMMIT');
+      return { reply, changed: true };
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  function handoverIndex() {
+    return handoverList.all().map(row => handoverMeta(JSON.parse(row.body)));
+  }
+
+  function handoverDoc(id) {
+    const row = handoverRead.get(token(id));
+    ensure(row, 'missing', '找不到这次班次交接', 404);
+    return JSON.parse(row.body);
+  }
+
+  function handoverPage(id, cursor, limit) {
+    const doc = handoverDoc(id);
+    const page = doc.rows.slice(cursor, cursor + limit);
+    const liveIndex = new Map();
+    for (const row of page) {
+      const current = read.get(row.id);
+      if (current) liveIndex.set(row.id, JSON.parse(current.body));
+    }
+    const last = cursor + page.length;
+    return {
+      id: doc.id,
+      meta: handoverMeta(doc),
+      rows: page.map(row => handoverRowView(row, liveIndex.get(row.id) ?? null)),
+      next: last < doc.rows.length ? last : null,
+    };
+  }
+
+  function handoverTicket(id, ticketId) {
+    const doc = handoverDoc(id);
+    const current = read.get(ticketId);
+    const live = current ? JSON.parse(current.body) : null;
+    const snapshot = doc.rows.find(row => row.id === ticketId);
+    const later = live && snapshot
+      ? history.all(ticketId, snapshot.revision, live.revision).map(row => JSON.parse(row.body))
+      : [];
+    return handoverTicketView(doc, ticketId, live, later);
+  }
+
   return {
     mutate, get, trace,
+    handover, handoverIndex, handoverPage, handoverTicket, handoverDoc,
     menu: () => [...shelfState(catalog, tickets()).values()].map(({ sku, title, category, cents, available }) => ({
       sku, title, category, cents, available,
     })),

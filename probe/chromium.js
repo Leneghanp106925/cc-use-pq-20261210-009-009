@@ -96,5 +96,5 @@ export async function audience(browser, narrow) {
       .filter(item => /^(ScriptDuration|LayoutDuration|TaskDuration|JSHeapUsedSize)$/.test(item.name));
     return { phases, coverage, errors, performance };
   }
-  return { page, observe, end, close: () => context.close() };
+  return { page, observe, end, get lastPhase() { return phases.at(-1); }, close: () => context.close() };
 }

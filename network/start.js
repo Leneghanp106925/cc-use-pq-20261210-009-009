@@ -9,6 +9,7 @@ import { csv } from '../fulfillment/readout.js';
 import { createStreams } from './event-stream.js';
 
 const detail = /^\/api\/tickets\/(D-[0-9a-f-]{36})(?:\/(events|trace|proof\.csv|frame|take|manual|cancel))?$/;
+const handoverDetail = /^\/api\/handovers\/(H-[0-9a-f-]{36})(?:\/tickets\/(D-[0-9a-f-]{36}))?$/;
 const chunk = /^\/assets\/[\w-]+\.js$/;
 
 function answer(response, data, options = {}) {
@@ -76,6 +77,22 @@ async function handle(context, request, response) {
   }
   if (request.method === 'POST' && path === '/api/tickets') {
     return update(context, response, 'order', null, request.headers['x-counter-request'], await unpack(request));
+  }
+  if (request.method === 'GET' && path === '/api/handovers') {
+    return answer(response, { handovers: ledger.handoverIndex() });
+  }
+  if (request.method === 'POST' && path === '/api/handovers') {
+    const { reply } = ledger.handover(request.headers['x-counter-request'], await unpack(request));
+    return answer(response, reply, { status: 201 });
+  }
+  const handover = handoverDetail.exec(path);
+  if (handover) {
+    ensure(request.method === 'GET', 'method', '该接口不支持此请求方式', 405);
+    const [, hid, ticketId] = handover;
+    if (ticketId) return answer(response, ledger.handoverTicket(hid, ticketId));
+    const cursor = integer(Number(url.searchParams.get('after') ?? 0), '分页游标', 0, 100000);
+    const limit = integer(Number(url.searchParams.get('limit') ?? 8), '页面单据数', 1, 50);
+    return answer(response, ledger.handoverPage(hid, cursor, limit));
   }
   const target = detail.exec(path);
   ensure(target, 'missing', '找不到该办理入口', 404);

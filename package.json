@@ -8,7 +8,8 @@
     "start": "node network/start.js",
     "test": "node --test tests/*.test.js",
     "build": "node probe/build.js",
-    "acceptance": "node probe/scenarios.js"
+    "acceptance": "node probe/scenarios.js",
+    "handover": "node probe/handovers.js"
   },
   "dependencies": { "playwright-core": "1.56.0", "rollup": "3.29.5" }
 }

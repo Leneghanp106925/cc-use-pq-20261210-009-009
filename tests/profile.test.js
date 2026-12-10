@@ -16,13 +16,26 @@ test('真实打包将顾客、店员和轨迹拆到可判别的加载边界', as
   const ticker = branch('ticker.js');
   const job = branch('staff-ticket.js');
   const plot = branch('timeline-plot.js');
-  assert.equal(new Set([home.path, ticker.path, job.path, plot.path]).size, 4);
+  const handoverList = branch('handover-list.js');
+  const handoverTicket = branch('handover-ticket.js');
+  const catalogPanel = branch('catalog-panel.js');
+  const shared = split.scripts.find(item => item.modules.includes('storefront/parts.js'));
+  assert.equal(new Set([home.path, ticker.path, job.path, plot.path,
+    handoverList.path, handoverTicket.path, catalogPanel.path, shared.path]).size, 8);
   assert.ok(home.dynamic.includes(ticker.path));
   assert.ok(home.dynamic.includes(job.path));
+  assert.ok(home.dynamic.includes(handoverList.path));
+  assert.ok(home.dynamic.includes(handoverTicket.path));
   assert.ok(!home.imports.includes(job.path));
   assert.ok(!ticker.imports.includes(plot.path));
   assert.ok(job.dynamic.includes(plot.path));
-  assert.ok(home.modules.includes('storefront/catalog-panel.js'));
+  assert.ok(!home.modules.includes('storefront/catalog-panel.js'));
+  assert.ok(catalogPanel.modules.includes('storefront/catalog-panel.js'));
+  assert.ok(shared.modules.includes('fulfillment/catalog.js'));
+  assert.ok(shared.modules.includes('storefront/http.js'));
+  // 交接列表与交接详情是各自独立的按需块
+  assert.ok(!handoverList.modules.includes('storefront/handover-ticket.js'));
+  assert.ok(handoverTicket.imports.includes(handoverList.path));
   assert.equal(single.scripts.length, 1);
   assert.ok(single.scripts[0].modules.includes('storefront/timeline-plot.js'));
   assert.ok(home.body < single.scripts[0].body * .55);

@@ -14,6 +14,12 @@ async function compile(root, mode, shell) {
       entryFileNames: 'assets/counter-[hash].js',
       chunkFileNames: 'assets/[name]-[hash].js',
       inlineDynamicImports: mode === 'single',
+      manualChunks: mode === 'single' ? undefined : (id => {
+        if (/\/storefront\/(parts|http)\.js$/.test(id) || /\/fulfillment\/catalog\.js$/.test(id)) {
+          return 'shared';
+        }
+        return undefined;
+      }),
     });
     const scripts = assets.output.filter(chunk => chunk.type === 'chunk').map(chunk => ({
       path: '/' + chunk.fileName,

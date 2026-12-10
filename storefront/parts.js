@@ -35,10 +35,12 @@ export function heading(title, hint, further) {
 export const badge = status => dom('span', { class: 'badge', 'data-status': status }, statusNames[status]);
 
 export function table(title, columns, rows) {
+  const cell = value => (value instanceof Node) ? value : dom('td', {}, value ?? '—');
+  const body = rows.map(row => (row instanceof Node) ? row : dom('tr', {}, row.map(cell)));
   return dom('div', { class: 'scroll', tabindex: '0', role: 'region', 'aria-label': title },
     dom('table', {}, dom('caption', {}, title),
       dom('thead', {}, dom('tr', {}, columns.map(column => dom('th', { scope: 'col' }, column)))),
-      dom('tbody', {}, rows.map(row => dom('tr', {}, row.map(value => dom('td', {}, value ?? '—')))))));
+      dom('tbody', {}, body)));
 }
 
 export function connectForm(form, control, submit) {

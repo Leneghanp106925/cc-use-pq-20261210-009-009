@@ -52,3 +52,8 @@ th { background: #eef1fb; white-space: nowrap; }
 td { min-width: 5rem; overflow-wrap: anywhere; }
 svg, canvas { width: 100%; display: block; height: auto; background: #f4f6ff; border-radius: .4rem; }
 [hidden] { display: none; }
+.check { display: flex; align-items: center; gap: .45rem; font-weight: 600; padding: .45rem .55rem; border: 1px solid var(--line); border-radius: .4rem; background: #f8f9ff; }
+.check input { width: auto; min-height: 0; flex: none; }
+.badge[data-status=manual] { background: #fff0dd; color: #65410c; }
+.scroll table { table-layout: auto; }
+tbody tr { min-height: 46px; }

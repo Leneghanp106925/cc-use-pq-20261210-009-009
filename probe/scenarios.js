@@ -96,7 +96,13 @@ function compare(split, single, manifest) {
   const coldSingle = unified.scripts.encodedBytes;
   assert.ok(coldSplit > 0 && coldSplit < coldSingle * .55);
   assert.deepEqual(small.business.items.map(row => row.path), ['/api/menu']);
-  assert.deepEqual(small.scripts.items.map(row => row.path), [manifest.entry]);
+  // 菜单首屏：路由入口 + 共享工具块 + 菜单视图块，均为按需分包而非整包
+  const menuChunk = manifest.scripts.find(item => item.modules.includes('storefront/catalog-panel.js')).path;
+  const sharedChunk = manifest.scripts.find(item => item.modules.includes('storefront/parts.js')).path;
+  assert.deepEqual(small.scripts.items.map(row => row.path).sort(),
+    [manifest.entry, menuChunk, sharedChunk].sort());
+  assert.ok(!small.scripts.items.some(row => row.path.endsWith('timeline-panel-' ) ||
+    row.path.includes('handover') || row.path.includes('staff-')));
   const timeline = manifest.scripts.find(chunk => chunk.modules.includes('storefront/timeline-panel.js')).path;
   assert.ok(split.client.phases.every(phase => phase.scripts.items.every(row => row.path !== timeline)));
   assert.ok(split.staff.phases.slice(0,-1).every(phase => phase.scripts.items.every(row => row.path !== timeline)));
