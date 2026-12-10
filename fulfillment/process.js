@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { ensure, integer, note, version } from './contract.js';
 import { reserve } from './shelf.js';
+import { terminal } from './status.js';
 
-export const terminal = new Set(['complete', 'partial', 'empty', 'cancelled']);
+export { terminal };
 
 function matchUnit(ticket, id) {
   const item = ticket.units.find(unit => unit.id === id);

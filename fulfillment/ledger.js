@@ -1,10 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { assertCatalog, startingCatalog } from './catalog.js';
 import { ensure, stable, token } from './contract.js';
 import { shelfState } from './shelf.js';
 import { assertTicket, assisted, cancel, deviceFrame, frameInput, order, takeOver } from './process.js';
 import { shiftFigures, stockProof } from './reconcile.js';
 import { stationRow, ticketCard, traceRow } from './readout.js';
+import { buildHandover, withCurrent } from './handover.js';
+import { handoverId, handoverInput } from './handover-guard.js';
 
 const operations = { take: takeOver, manual: assisted, cancel };
 
@@ -20,6 +23,7 @@ export function createLedger(path, options = {}) {
     CREATE TABLE IF NOT EXISTS frames (id TEXT, epoch INTEGER, seq INTEGER, body TEXT, rev INTEGER,
       PRIMARY KEY(id,epoch,seq));
     CREATE TABLE IF NOT EXISTS receipts (nonce TEXT PRIMARY KEY, signature TEXT NOT NULL, result TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS handovers (id TEXT PRIMARY KEY, body TEXT NOT NULL);
   `);
   const supplied = options.catalog ?? startingCatalog();
   let catalog;
@@ -43,6 +47,9 @@ export function createLedger(path, options = {}) {
   const stampFrame = db.prepare('INSERT INTO frames VALUES (?,?,?,?,?)');
   const previous = db.prepare('SELECT signature,result FROM receipts WHERE nonce=?');
   const receipt = db.prepare('INSERT INTO receipts VALUES (?,?,?)');
+  const writeHandover = db.prepare('INSERT INTO handovers VALUES (?,?)');
+  const readHandover = db.prepare('SELECT body FROM handovers WHERE id=?');
+  const listHandovers = db.prepare('SELECT body FROM handovers ORDER BY rowid DESC');
 
   const tickets = () => list.all().map(item => JSON.parse(item.body));
   function get(id) {
@@ -108,8 +115,89 @@ export function createLedger(path, options = {}) {
     return { rows, next: last < current.revision ? last : null, current: current.revision };
   }
 
+  function allTraceRows(id) {
+    return history.all(id, 0, 1_000_000).map(row => JSON.parse(row.body));
+  }
+
+  function storedHandover(id) {
+    const row = readHandover.get(handoverId(id));
+    ensure(row, 'missing', '找不到该交接视图', 404);
+    return JSON.parse(row.body);
+  }
+
+  // 班结：以交班人选定的时点冻结交接依据，之后订单再变化也不改动已存内容。
+  function createHandover(input) {
+    const request = handoverInput(input);
+    const id = 'H-' + randomUUID();
+    const latest = tickets();
+    const body = buildHandover({
+      id,
+      memo: request.memo,
+      cutoff: request.cutoff,
+      from: request.from,
+      to: request.to,
+      statuses: request.statuses,
+      loadRows: allTraceRows,
+      tickets: latest,
+    });
+    writeHandover.run(id, JSON.stringify(body));
+    return handoverPage(id, 0, 1_000_000);
+  }
+
+  // 重开交接：分页仍以冻结名单为准，班后变化只补充更正，不令订单重复或消失。
+  function handoverPage(id, offset, limit) {
+    const handover = storedHandover(id);
+    const slice = handover.tickets.slice(offset, offset + limit).map(frozen => {
+      const current = get(frozen.id);
+      const later = allTraceRows(frozen.id).filter(row => row.at >= handover.cutoff);
+      return withCurrent(frozen, current, later);
+    });
+    return {
+      id: handover.id,
+      memo: handover.memo,
+      cutoff: handover.cutoff,
+      from: handover.from,
+      to: handover.to,
+      statuses: handover.statuses,
+      groups: handover.groups,
+      counts: handover.counts,
+      total: handover.tickets.length,
+      offset,
+      limit,
+      next: offset + slice.length < handover.tickets.length ? offset + slice.length : null,
+      tickets: slice,
+    };
+  }
+
+  function handoverTicket(id, ticketId) {
+    const handover = storedHandover(id);
+    const frozen = handover.tickets.find(row => row.id === token(ticketId));
+    ensure(frozen, 'missing', '该取货单不在本次交接范围内', 404);
+    const rows = allTraceRows(frozen.id);
+    const basisRows = rows.filter(row => row.at < handover.cutoff);
+    const laterRows = rows.filter(row => row.at >= handover.cutoff);
+    return {
+      handover: { id: handover.id, cutoff: handover.cutoff, memo: handover.memo },
+      frozen: withCurrent(frozen, get(frozen.id), laterRows),
+      basis: basisRows,
+      later: laterRows,
+    };
+  }
+
+  function handoverSummaries() {
+    return listHandovers.all().map(row => {
+      const body = JSON.parse(row.body);
+      return {
+        id: body.id, memo: body.memo, cutoff: body.cutoff, createdAt: body.createdAt,
+        from: body.from, to: body.to, statuses: body.statuses,
+        groups: body.groups, counts: body.counts, total: body.tickets.length,
+      };
+    });
+  }
+
   return {
     mutate, get, trace,
+    createHandover, handoverPage, handoverTicket, handoverSummaries,
     menu: () => [...shelfState(catalog, tickets()).values()].map(({ sku, title, category, cents, available }) => ({
       sku, title, category, cents, available,
     })),

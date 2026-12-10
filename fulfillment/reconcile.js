@@ -1,4 +1,4 @@
-import { terminal } from './process.js';
+import { terminal } from './status.js';
 import { shelfState, ticketTotals } from './shelf.js';
 
 export function shiftFigures(tickets) {

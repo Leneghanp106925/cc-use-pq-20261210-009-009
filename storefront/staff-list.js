@@ -1,7 +1,6 @@
 import { money } from '../fulfillment/catalog.js';
 import { action, anchor, badge, dom, heading, pane, paragraph, table } from './parts.js';
 import { get } from './http.js';
-
 function proof(signal) {
   const hold = dom('div', { 'aria-live': 'polite' });
   const open = action('核对货架与托盘', { class: 'secondary' });
@@ -28,7 +27,8 @@ function summary(counts) {
   return pane(dom('h2', {}, '当前班次'),
     dom('p', {}, '待拣取 ' + counts.waiting + ' 单 · 办理中 ' + counts.working + ' 单 · 暂停 ' + counts.blocked
       + ' 单 · 接管 ' + counts.manual + ' 单 · 已结清 ' + counts.closed + ' 单'),
-    dom('p', {}, '托盘 ' + counts.inTray + ' 件 · 已交付 ' + money(counts.settled) + ' · 未交付结清 ' + money(counts.excluded)));
+    dom('p', {}, '托盘 ' + counts.inTray + ' 件 · 已交付 ' + money(counts.settled) + ' · 未交付结清 ' + money(counts.excluded)),
+    dom('div', { class: 'actions' }, anchor('发起或重开班次交接', '#handover', 'action secondary')));
 }
 
 export async function show({ signal }) {

@@ -5,10 +5,12 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ensure, integer, Rejected } from '../fulfillment/contract.js';
 import { createLedger } from '../fulfillment/ledger.js';
+import { listQuery } from '../fulfillment/handover-guard.js';
 import { csv } from '../fulfillment/readout.js';
 import { createStreams } from './event-stream.js';
 
 const detail = /^\/api\/tickets\/(D-[0-9a-f-]{36})(?:\/(events|trace|proof\.csv|frame|take|manual|cancel))?$/;
+const handoverItem = /^\/api\/handovers\/(H-[a-zA-Z0-9-]{1,80})(?:\/tickets\/(D-[0-9a-f-]{36}))?$/;
 const chunk = /^\/assets\/[\w-]+\.js$/;
 
 function answer(response, data, options = {}) {
@@ -72,10 +74,23 @@ async function handle(context, request, response) {
     if (path === '/api/menu') return answer(response, { items: ledger.menu() });
     if (path === '/api/station') return answer(response, ledger.station());
     if (path === '/api/inventory') return answer(response, { rows: ledger.inventory() });
+    if (path === '/api/handovers') return answer(response, { handovers: ledger.handoverSummaries() });
     if (!path.startsWith('/api/')) return assets(response, root, path);
   }
   if (request.method === 'POST' && path === '/api/tickets') {
     return update(context, response, 'order', null, request.headers['x-counter-request'], await unpack(request));
+  }
+  if (request.method === 'POST' && path === '/api/handovers') {
+    const body = await unpack(request);
+    const handover = ledger.createHandover(body);
+    return answer(response, handover, { status: 201 });
+  }
+  const handoverMatch = handoverItem.exec(path);
+  if (handoverMatch && request.method === 'GET') {
+    const [, handoverId, ticketId] = handoverMatch;
+    if (ticketId) return answer(response, ledger.handoverTicket(handoverId, ticketId));
+    const { limit, offset } = listQuery(url.searchParams);
+    return answer(response, ledger.handoverPage(handoverId, offset, limit));
   }
   const target = detail.exec(path);
   ensure(target, 'missing', '找不到该办理入口', 404);

@@ -158,6 +158,74 @@ test('客户取消、版本轨迹和下载都反映同一原始办理，错误�
   assert.equal(rows.find(row => row.sku === 'T01').available, 8);
 });
 
+test('交接视图冻结班结依据，重开链接合并班后更正且分页名单稳定', async t => {
+  let mark = Date.UTC(2028, 3, 3, 10);
+  const root = process.cwd();
+  const server = serveCounter({ root, clock: () => new Date(mark += 1000).toISOString() });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const http = {
+    get: route => fetch(base + route),
+    send: (path, key, input) => fetch(base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Counter-Request': key },
+      body: JSON.stringify(input),
+    }),
+  };
+  const id = await placed(http, 'handover-order', { lines: [{ sku: 'T01', quantity: 1 }, { sku: 'S01', quantity: 1 }] });
+  const frame = (kind, unit, seq) => http.send('/api/tickets/' + id + '/frame', 'hf' + seq,
+    { epoch: 1, seq, kind, unit, memo: kind + unit });
+  await frame('arm', 'T01-1', 1);
+  await frame('pick', 'T01-1', 2);
+  await frame('arm', 'S01-1', 3);
+  await frame('jam', 'S01-1', 4);
+  const trace = await (await http.get('/api/tickets/' + id + '/trace?limit=100')).json();
+  const jamAt = trace.rows.find(row => row.type === 'jam').at;
+  const cutoff = new Date(Date.parse(jamAt) + 1).toISOString();
+  const created = await http.send('/api/handovers', 'h-create', { cutoff, memo: '夜班', statuses: ['blocked'] });
+  assert.equal(created.status, 201);
+  const handover = await created.json();
+  assert.match(handover.id, /^H-/);
+  assert.equal(handover.total, 1);
+  assert.deepEqual(handover.groups, { short: 0, delivered: 0, blocked: 1, open: 0 });
+  // 班结冻结为 blocked、金额未成立
+  const frozen = handover.tickets[0];
+  assert.equal(frozen.status, 'blocked');
+  assert.equal(frozen.totals.settled, 0);
+  assert.equal(frozen.changed, false);
+  // 班后接班人按实物结清
+  let cur = await (await http.get('/api/tickets/' + id)).json();
+  await http.send('/api/tickets/' + id + '/take', 'h-take', { revision: cur.revision, memo: '接管' });
+  cur = await (await http.get('/api/tickets/' + id)).json();
+  await http.send('/api/tickets/' + id + '/manual', 'h-hand',
+    { revision: cur.revision, kind: 'hand', unit: 'T01-1', memo: '班后交付' });
+  cur = await (await http.get('/api/tickets/' + id)).json();
+  await http.send('/api/tickets/' + id + '/manual', 'h-short',
+    { revision: cur.revision, kind: 'short', unit: 'S01-1', memo: '班后缺货' });
+  // 冷开同一链接：冻结依据不变，附带班后更正
+  const reopen = await (await http.get('/api/handovers/' + handover.id)).json();
+  const row = reopen.tickets[0];
+  assert.equal(row.status, 'blocked');
+  assert.equal(row.totals.settled, 0);
+  assert.equal(row.changed, true);
+  assert.equal(row.current.status, 'partial');
+  assert.equal(row.current.delta, 650);
+  assert.deepEqual(row.current.later.map(event => event.type), ['take', 'hand', 'short']);
+  // 单据详情区分班结依据与班后记录
+  const detail = await (await http.get('/api/handovers/' + handover.id + '/tickets/' + id)).json();
+  assert.equal(detail.basis.at(-1).type, 'jam');
+  assert.deepEqual(detail.later.map(event => event.type), ['take', 'hand', 'short']);
+  assert.equal(detail.frozen.basis.totals.settled, 0);
+  // 校验与 404
+  const bad = await http.send('/api/handovers', 'h-bad', { cutoff: 'not-stamp', memo: 'x' });
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).code, 'handover');
+  assert.equal((await http.get('/api/handovers/H-absent')).status, 404);
+  const summaries = await (await http.get('/api/handovers')).json();
+  assert.equal(summaries.handovers[0].id, handover.id);
+});
+
 test('静态资源、正文大小、媒体类型和不存在的取货单各自有明确响应', async t => {
   const http = await session(t, undefined, true);
   await mkdir(join(http.root, 'assets'));

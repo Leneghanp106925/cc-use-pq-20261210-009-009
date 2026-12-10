@@ -13,7 +13,9 @@ header { background: #202954; color: white; border-bottom: .23rem solid #a7a4ff;
 header a { color: white; }
 .wrap, main, footer { width: min(1120px, calc(100% - 2rem)); margin-inline: auto; }
 .wrap { display: flex; align-items: center; gap: 1rem; justify-content: space-between; flex-wrap: wrap; min-height: 72px; padding-block: .7rem; }
-main { min-height: 65vh; padding-block: clamp(1rem, 5vw, 3rem); }
+/* 主区固定预留高度：占位与正式内容包围盒一致，数据返回时不推挤页脚（控制 CLS）。
+   内容更多时自然撑高，不会留白。 */
+main { min-height: 100rem; padding-block: clamp(1rem, 5vw, 3rem); }
 footer { color: var(--hint); padding-block: 1rem; }
 .brand { font-weight: 790; font-size: 1.15rem; text-decoration: none; }
 nav { display: flex; flex-wrap: wrap; gap: .45rem; }
@@ -52,3 +54,15 @@ th { background: #eef1fb; white-space: nowrap; }
 td { min-width: 5rem; overflow-wrap: anywhere; }
 svg, canvas { width: 100%; display: block; height: auto; background: #f4f6ff; border-radius: .4rem; }
 [hidden] { display: none; }
+fieldset { border: 1px solid var(--line); border-radius: .45rem; padding: .7rem .9rem; margin: .6rem 0; min-width: 0; }
+legend { font-weight: 680; padding: 0 .35rem; }
+label.check { display: flex; grid-template-columns: none; align-items: center; gap: .45rem; font-weight: 560; }
+label.check input { width: auto; min-height: 0; }
+.badge[data-group=short] { background: #fde4e0; color: #7a2517; }
+.badge[data-group=delivered] { background: #e2f3e7; color: #1f5c33; }
+.badge[data-group=blocked] { background: #fff0dd; color: #65410c; }
+.badge[data-group=open] { background: #e9edf9; color: #313978; }
+.badge[data-group=changed] { background: #f7e3ff; color: #5c2470; }
+.notice ul { margin: .35rem 0 0; padding-inline-start: 1.1rem; }
+/* 更正提示高度变化时不推挤下方冻结名单与页脚，控制重开链接的布局位移 */
+.notice-slot .card { min-height: 12rem; }
