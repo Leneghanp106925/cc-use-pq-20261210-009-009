@@ -1,0 +1,14 @@
+{
+  "name": "counter-handover-practice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.23.4" },
+  "scripts": {
+    "start": "node network/start.js",
+    "test": "node --test tests/*.test.js",
+    "build": "node probe/build.js",
+    "acceptance": "node probe/scenarios.js"
+  },
+  "dependencies": { "playwright-core": "1.56.0", "rollup": "3.29.5" }
+}
